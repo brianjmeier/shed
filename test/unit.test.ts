@@ -9,6 +9,7 @@ import { modelConfig, toml } from "../src/adapters/codex.ts";
 import { printable, render } from "../src/decide.ts";
 import { redact, splitSections } from "../src/inventory.ts";
 import { leanText, loadLean, removeLean } from "../src/lean.ts";
+import { projectFor } from "../src/paths.ts";
 import { cleanQuery, safePath } from "../src/registry.ts";
 import { reviewerPrompt } from "../src/reviewer/prompt.ts";
 import { createTools, type ReviewContext, type Tool } from "../src/reviewer/tools.ts";
@@ -367,4 +368,19 @@ test("session events are read from whatever the hook wrote", () => {
   assert.deepEqual(sessionEvents('{"session_id":"a","transcript_path":"/x/a.jsonl","hook_event_name":"SessionStart"}\n\nnot json\n{"transcript_path":"/y/1_b.jsonl"}\n'), [
     { id: "a", file: "/x/a.jsonl", ended: false }, { id: "1_b", file: "/y/1_b.jsonl", ended: true },
   ]);
+});
+
+test("worktrees of one bare clone are one project, and a submodule stays its own", (t) => {
+  const box = sandbox(t);
+  const at = (name: string) => path.join(box.top, name);
+  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "protocol.file.allow=always", ...args], { stdio: "ignore" });
+  git("-C", box.repo, "commit", "-q", "--allow-empty", "-m", "x");
+  git("clone", "-q", "--bare", box.repo, at("clone.git"));
+  for (const name of ["one", "two"]) git("-C", at("clone.git"), "worktree", "add", "-q", "-b", name, at(name));
+  assert.equal(projectFor(at("one")).key, projectFor(at("two")).key);
+  assert.notEqual(projectFor(at("one")).root, projectFor(at("two")).root);
+
+  git("clone", "-q", box.repo, at("outer"));
+  git("-C", at("outer"), "submodule", "add", "-q", box.repo, "inner");
+  assert.match(projectFor(path.join(at("outer"), "inner")).key, /^inner-/);
 });

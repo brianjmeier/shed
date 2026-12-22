@@ -34,6 +34,10 @@ function git(cwd: string, ...args: string[]): string | undefined {
   }
 }
 
+/** Of a linked worktree. A submodule keeps its git folder elsewhere too, and is a checkout of its own. */
+const bareCloneOf = (dir: string, common: string | undefined) =>
+  common && git(dir, "--path-format=absolute", "--git-dir") !== common ? realpath(common) : undefined;
+
 const checkouts = new Map<string, { root: string; identity: string }>();
 
 /** Remembered, because one launch asks several times and each answer takes two git processes. */
@@ -42,12 +46,12 @@ function checkoutOf(dir: string): { root: string; identity: string } {
   if (known) return known;
   const root = realpath(git(dir, "--show-toplevel") || dir);
   const common = git(dir, "--path-format=absolute", "--git-common-dir");
-  const found = { root, identity: common && path.basename(common) === ".git" ? path.dirname(common) : root };
+  const found = { root, identity: common && path.basename(common) === ".git" ? path.dirname(common) : bareCloneOf(dir, common) ?? root };
   checkouts.set(dir, found);
   return found;
 }
 
-/** Linked worktrees share the main checkout's key, so an accepted skill follows you between them. */
+/** Linked worktrees share a key, their main checkout's or their bare clone's, so an accepted skill follows you between them. */
 export function projectFor(cwd: string): Project {
   const { root, identity } = checkoutOf(realpath(cwd));
   const name = path.basename(identity).replace(/[^\w.-]/g, "-") || "root";
